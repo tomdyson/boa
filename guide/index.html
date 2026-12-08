@@ -301,13 +301,14 @@ Finish by telling me the address my apps will start with.` },
             <li><strong>Stay nearby.</strong> Claude stops and waits whenever it needs a yes from you. When it asks about a kind of command you've already allowed, choose the option to always allow it.</li>
             <li><strong>Keep your Mac plugged in and awake.</strong></li>
             <li><strong>If Claude says you've reached your usage limit,</strong> nothing is lost. It tells you when the limit resets: come back then and say "carry on".</li>
+            <li><strong>Claude opens the test app for you,</strong> either beside the chat in the Claude app or in your web browser. Either is fine.</li>
           </ul>
           <p>You can change the name in your addresses later in Cloudflare (Workers &amp; Pages → Account details → Subdomain → Change), but addresses you've already shared will stop working. If you later move to your own domain (step 8), you can pick a different address altogether.</p>
           <p class="tip">If the session gets very long or Claude seems confused, start a new one in the same folder and say: "Run boa doctor and tell me where things stand." If boa isn't installed yet, say: "Read the README in the boa folder and carry on installing it."</p>`,
         ticks: [
           { id: "sent", label: "I've sent the install instructions" },
           { id: "checks", label: "Claude says boa is set up and every check passed" },
-          { id: "seen", label: "I've seen the test app in my browser" },
+          { id: "seen", label: "I've seen the test app and ticked something on it" },
           { id: "address", label: "I know the address my apps start with" },
         ],
       },
