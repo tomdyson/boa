@@ -42,7 +42,8 @@ Tests: `node scripts/smoke.js --local` (179 checks) and `node scripts/test-setup
   has a random id, renewed on reset); `setup --local` could overwrite a real setup's keys (it refuses now); counts per
   address treat an IPv6 /64 as one; smaller fixes to file size checks, the lockout wording and what `boa data` prints.
 
-- **Windows (21 Dec, not yet released).** For a friend on a Windows laptop. `cli/boa` now works on Windows 10 and 11;
+- **Windows (21 Dec, released as `v2`).** For a friend on a Windows laptop. The Worker didn't change, so
+  `VERSION` stays 1.0.0 and no instance needs redeploying. `cli/boa` now works on Windows 10 and 11;
   every difference is behind `IS_WIN` and the Mac paths are as they were. On Windows, npx runs as `npx-cli.js` with
   this Node.js (`npx.cmd` needs a shell, which breaks paths with spaces). Tailwind is found from the PATH npx sets up
   and run with Node. The skill link is a junction. The command is two files in `~/.local/bin`, `boa` for Git Bash and
@@ -51,7 +52,8 @@ Tests: `node scripts/smoke.js --local` (179 checks) and `node scripts/test-setup
   guessed from the browser until picked): Git for Windows in step 2, the Node.js zip into the user folder in step 3,
   `node boa/cli/boa setup` in step 5, and a Windows-only tick (`claude-app.ticks` `git`). `.gitattributes` keeps LF.
   `scripts/test-setup.js` runs on Windows too, and `.github/workflows/test.yml` runs it on macOS and Windows.
-  Checked on the Mac: all 28 setup checks pass. Not yet run on Windows itself: see below.
+  All 28 setup checks pass on the Mac, and on GitHub's `windows-latest` (the `boa` command run from cmd and from
+  Git Bash). The guide was republished at https://boa.tomd.org/guide/.
 
 ## Known limits, by design
 
@@ -89,7 +91,8 @@ Tests: `node scripts/smoke.js --local` (179 checks) and `node scripts/test-setup
 
 ## To verify on Windows (can't be tested from this Mac)
 
-- **The GitHub Actions run on `windows-latest`**: the first real run of the Windows code.
+- **Adding `~/.local/bin` to the Windows PATH** (the tests skip it, so as not to change the runner's PATH), and a
+  real Cloudflare sign-in and deploy from Windows (the tests use the practice Worker).
 - **The guide on a real Windows laptop**, start to finish: the Claude app's Code section with Git for Windows, Node.js
   from the zip into the user folder, whether a new Claude session sees the new PATH or the app must be restarted.
 - **Arm-based Windows laptops** (Snapdragon): whether Wrangler installs there.
