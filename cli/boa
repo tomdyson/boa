@@ -14,6 +14,11 @@ const crypto = require("node:crypto");
 const readline = require("node:readline");
 const { spawnSync } = require("node:child_process");
 
+// Windows needs a few things done differently; everywhere it does, the Mac way is left as it was.
+const IS_WIN = process.platform === "win32";
+// What messages call this computer.
+const COMPUTER = IS_WIN ? "computer" : "Mac";
+
 const REPO = path.resolve(__dirname, "..");
 const WORKER = path.join(REPO, "worker");
 const CONFIG_DIR = process.env.BOA_CONFIG_DIR || path.join(os.homedir(), ".config", "boa");
@@ -29,7 +34,7 @@ const USER_AGENT = `boa-cli/${VERSION}`;
 const PIECE_BYTES = 1024 * 1024;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const IMAGE_WARN_BYTES = 1_500_000;
-const SKIP_FILES = new Set(["input.css", ".DS_Store", "Thumbs.db"]);
+const SKIP_FILES = new Set(["input.css", ".DS_Store", "Thumbs.db", "desktop.ini"]);
 const SKIP_DIRS = new Set(["node_modules", "exports"]);
 const RESERVED = new Set(["boa", "boa-exports", "boa-backups"]);
 const TYPES = {
@@ -71,12 +76,16 @@ function readJson(file, fallback) {
   }
 }
 
-// Everything in the settings folder is private: the folder is 700, each file 600.
+// Everything in the settings folder is private: the folder is 700, each file 600. (Windows ignores
+// these modes; there, the user folder's own permissions already keep other accounts out.)
 function writePrivate(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   fs.writeFileSync(file, text, { mode: 0o600 });
   fs.chmodSync(file, 0o600);
 }
+
+// ~/Documents means the Documents folder in the home folder. On Windows, ~\Documents does too.
+const expandHome = (p) => p.replace(/^~(?=[\\/]|$)/, os.homedir());
 
 const loadConfig = () => readJson(CONFIG, {});
 const saveConfig = (cfg) => writePrivate(CONFIG, JSON.stringify(cfg, null, 2) + "\n");
@@ -260,25 +269,44 @@ async function cmdNew(c, a) {
 // Tailwind runs through npx at a pinned version. Its stylesheet can't be found by name from an
 // app's folder, so find where npx keeps it and import it by its full path.
 function tailwind() {
-  const r = spawnSync("npx", ["-y", "-p", TAILWIND, "-c", "command -v tailwindcss"], { encoding: "utf8" });
+  if (IS_WIN) return tailwindWindows();
+  const r = npx(["-y", "-p", TAILWIND, "-c", "command -v tailwindcss"], { encoding: "utf8" });
   const bin = (r.stdout || "").trim().split("\n").pop();
   if (r.status !== 0 || !bin || !fs.existsSync(bin)) die(`couldn't get the tool that builds page styles (needs the internet the first time):\n${(r.stderr || "").trim().slice(-400)}`);
   const sheet = path.join(path.dirname(path.dirname(bin)), "tailwindcss", "index.css");
   if (!fs.existsSync(sheet)) die("the page-style tool is missing a file: try again, or run `boa doctor`");
-  return { bin, sheet };
+  return { bin, args: [], sheet };
+}
+
+// On Windows, npx -c runs its command in cmd.exe, which has no `command -v`. Ask instead for the PATH
+// npx sets up: one of its folders is where it unpacked Tailwind. Then run Tailwind's own script with
+// this Node.js, because its command there is a .cmd file, which needs a shell.
+function tailwindWindows() {
+  const r = npx(["-y", "-p", TAILWIND, "-c", "node -p process.env.PATH"], { encoding: "utf8" });
+  const dirs = (r.stdout || "").trim().split(/\r?\n/).pop().split(path.delimiter);
+  const modules = dirs.map((d) => path.dirname(d)).find((d) => fs.existsSync(path.join(d, "@tailwindcss", "cli", "package.json")));
+  if (r.status !== 0 || !modules) die(`couldn't get the tool that builds page styles (needs the internet the first time):\n${(r.stderr || "").trim().slice(-400)}`);
+  const cli = path.join(modules, "@tailwindcss", "cli");
+  const bin = readJson(path.join(cli, "package.json"), {}).bin;
+  const script = typeof bin === "string" ? bin : bin?.tailwindcss;
+  const sheet = path.join(modules, "tailwindcss", "index.css");
+  if (!script || !fs.existsSync(path.join(cli, script)) || !fs.existsSync(sheet)) die("the page-style tool is missing a file: try again, or run `boa doctor`");
+  return { bin: process.execPath, args: [path.join(cli, script)], sheet };
 }
 
 function buildCss(dir) {
-  const { bin, sheet } = tailwind();
+  const { bin, args, sheet } = tailwind();
+  // Tailwind would read the \ in a Windows path as an escape, so there the paths are written with /.
+  const cssPath = (p) => JSON.stringify(IS_WIN ? p.replace(/\\/g, "/") : p);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "boa-css-"));
   try {
     // source(none): Tailwind would otherwise scan the whole working folder, not just this app.
-    let input = `@import ${JSON.stringify(sheet)} source(none);\n@source ${JSON.stringify(dir)};\n`;
+    let input = `@import ${cssPath(sheet)} source(none);\n@source ${cssPath(dir)};\n`;
     const custom = path.join(dir, "input.css");
     if (fs.existsSync(custom)) input += fs.readFileSync(custom, "utf8").replace(/@import\s+["']tailwindcss["'][^;]*;/g, "").replace(/@source\s+["']\.\/?["']\s*;/g, "");
     const src = path.join(tmp, "input.css");
     fs.writeFileSync(src, input);
-    const r = spawnSync(bin, ["-i", src, "-o", path.join(dir, "app.css"), "--minify"], { encoding: "utf8" });
+    const r = spawnSync(bin, [...args, "-i", src, "-o", path.join(dir, "app.css"), "--minify"], { encoding: "utf8", windowsHide: true });
     if (r.status !== 0) die(`building the page's styles failed:\n${(r.stderr || "").trim().slice(-800)}`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -306,7 +334,7 @@ function contentType(file) {
 }
 
 function appFolder(slug, given) {
-  const dir = path.resolve(given ? given.replace(/^~(?=\/|$)/, os.homedir()) : path.join(appsDir(), slug));
+  const dir = path.resolve(given ? expandHome(given) : path.join(appsDir(), slug));
   if (!fs.existsSync(path.join(dir, "index.html"))) die(`${dir} has no index.html`);
   return dir;
 }
@@ -351,7 +379,9 @@ async function cmdPush(c, a) {
     uploaded++;
     console.log(`  up   ${rel} (${(body.length / 1024).toFixed(0)} KB)`);
     if (/\.(png|jpe?g)$/i.test(rel) && body.length > IMAGE_WARN_BYTES) {
-      console.log(`       warning: a ${(body.length / 1e6).toFixed(1)} MB image is slow on a phone. \`sips -Z 1600 "${path.join(dir, rel)}"\` shrinks it to 1600 pixels.`);
+      console.log(IS_WIN
+        ? `       warning: a ${(body.length / 1e6).toFixed(1)} MB image is slow on a phone. Shrink it to about 1600 pixels across.`
+        : `       warning: a ${(body.length / 1e6).toFixed(1)} MB image is slow on a phone. \`sips -Z 1600 "${path.join(dir, rel)}"\` shrinks it to 1600 pixels.`);
     }
   }
   let removed = 0;
@@ -670,11 +700,23 @@ async function cmdMerge(c, a) {
 
 // --- running the Worker -------------------------------------------------------------------------
 
+// npx, which fetches Wrangler and Tailwind at their pinned versions. On Windows npx is a .cmd file,
+// which Node can only start through a shell, and a shell would break paths with spaces in them; so
+// there, npm's own npx script runs with this same Node.js instead.
+function npx(args, opts = {}) {
+  if (!IS_WIN) return spawnSync("npx", args, opts);
+  const beside = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
+  const upgraded = path.join(process.env.APPDATA || "", "npm", "node_modules", "npm", "bin", "npx-cli.js");
+  const cli = [beside, upgraded].find((f) => fs.existsSync(f));
+  if (!cli) die(`couldn't find npx beside Node.js in ${path.dirname(process.execPath)}. Install the current LTS version of Node.js from nodejs.org, then try again.`);
+  return spawnSync(process.execPath, [cli, ...args], { windowsHide: true, ...opts });
+}
+
 function wrangler(args, opts = {}) {
   const cfg = loadConfig();
   const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
   if (cfg.account_id && !env.CLOUDFLARE_ACCOUNT_ID) env.CLOUDFLARE_ACCOUNT_ID = cfg.account_id;
-  return spawnSync("npx", ["-y", WRANGLER, ...args], { cwd: WORKER, env, stdio: "inherit", ...opts });
+  return npx(["-y", WRANGLER, ...args], { cwd: WORKER, env, stdio: "inherit", ...opts });
 }
 
 // The local Worker's own keys: made up on first use, only ever valid on this computer.
@@ -693,14 +735,18 @@ function cmdDev() {
 // --- setting up and looking after boa -----------------------------------------------------------
 
 const say = (line = "") => console.log(line);
-// A path as people write it: ~/Apps/boa rather than /Users/sam/Apps/boa.
+// A path as people write it: ~/Apps/boa rather than /Users/sam/Apps/boa. On Windows too, since ~/
+// works in both Git Bash (which Claude uses there) and PowerShell, and ~\ doesn't in Git Bash.
 function home(p) {
   let real = os.homedir();
   try {
     real = fs.realpathSync(real);
   } catch {}
-  return p.replace(real, "~").replace(os.homedir(), "~");
+  const short = p.replace(real, "~").replace(os.homedir(), "~");
+  return IS_WIN ? short.replace(/\\/g, "/") : short;
 }
+// How to run this command by its full path, for when `boa` isn't on the PATH yet.
+const selfCommand = () => `${IS_WIN ? "node " : ""}${home(path.join(REPO, "cli", "boa"))}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function nodeIsNewEnough() {
@@ -805,6 +851,7 @@ async function waitForWorker(base, token, minutes = 5) {
 }
 
 // Claude finds skills in ~/.claude/skills. Link ours there, so it follows the boa folder as it updates.
+// On Windows the link is a junction: an ordinary link to a folder needs administrator rights there.
 function linkSkill() {
   const dest = path.join(os.homedir(), ".claude", "skills", "boa");
   const target = path.join(REPO, "skill");
@@ -812,13 +859,14 @@ function linkSkill() {
   if (st && !st.isSymbolicLink()) return `left alone: ${home(dest)} is a real folder, not a link to ${home(target)}`;
   if (st) fs.unlinkSync(dest);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.symlinkSync(target, dest);
+  fs.symlinkSync(target, dest, IS_WIN ? "junction" : undefined);
   return `linked at ${home(dest)}`;
 }
 
 // Make `boa` a command that works from anywhere: a link in ~/.local/bin, and that folder on the PATH.
 function linkCommand() {
   const bin = path.join(os.homedir(), ".local", "bin");
+  if (IS_WIN) return linkCommandWindows(bin);
   const dest = path.join(bin, "boa");
   const st = fs.lstatSync(dest, { throwIfNoEntry: false });
   if (st && !st.isSymbolicLink()) return `left alone: ${home(dest)} is a real file, not a link`;
@@ -829,6 +877,52 @@ function linkCommand() {
   const mentioned = [".zshrc", ".zprofile", ".zshenv"].some((f) => readText(path.join(os.homedir(), f)).includes(".local/bin"));
   if (!mentioned) fs.appendFileSync(path.join(os.homedir(), ".zshrc"), '\n# Added by boa setup, so the "boa" command can be found\nexport PATH="$HOME/.local/bin:$PATH"\n');
   return `linked at ${home(dest)}. New Terminal windows and new Claude sessions will find it; until then use ${home(path.join(REPO, "cli", "boa"))}`;
+}
+
+// Windows can't make an ordinary link without administrator rights, so instead it gets two tiny files
+// that run this one: `boa` for Git Bash (the shell Claude uses there) and `boa.cmd` for PowerShell
+// and cmd. Their folder goes on the PATH twice over: in ~/.bashrc, which Git Bash reads as it starts,
+// and in the Windows PATH for this user, which every program started from now on sees.
+const SHIM_MARK = "Written by boa setup";
+function linkCommandWindows(bin) {
+  const cli = path.join(REPO, "cli", "boa");
+  const files = {
+    boa: `#!/bin/sh\n# ${SHIM_MARK}, to run boa from Git Bash.\nexec node "${cli.replace(/\\/g, "/")}" "$@"\n`,
+    "boa.cmd": `@echo off\r\nrem ${SHIM_MARK}, to run boa from PowerShell and cmd.\r\nnode "${cli}" %*\r\n`,
+  };
+  for (const name of Object.keys(files)) {
+    const dest = path.join(bin, name);
+    if (fs.existsSync(dest) && !readText(dest).includes(SHIM_MARK)) return `left alone: ${home(dest)} is a file boa didn't write`;
+  }
+  fs.mkdirSync(bin, { recursive: true });
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(bin, name), text);
+  const where = `written at ${home(path.join(bin, "boa"))} (and boa.cmd beside it)`;
+  if ((process.env.PATH || "").split(path.delimiter).some((d) => d && path.resolve(d).toLowerCase() === bin.toLowerCase())) return where;
+  const mentioned = [".bashrc", ".bash_profile", ".profile"].some((f) => readText(path.join(os.homedir(), f)).includes(".local/bin"));
+  if (!mentioned) fs.appendFileSync(path.join(os.homedir(), ".bashrc"), '\n# Added by boa setup, so the "boa" command can be found\nexport PATH="$HOME/.local/bin:$PATH"\n');
+  // Tests set BOA_NO_USER_PATH, so they never change the real Windows PATH.
+  const added = process.env.BOA_NO_USER_PATH ? "skipped" : addToWindowsPath(bin);
+  if (!added) return `${where}, but adding its folder to the Windows PATH didn't work. Git Bash will still find it; elsewhere use ${selfCommand()}`;
+  return `${where}. Quit and reopen the Claude app, and new sessions will find it; until then use ${selfCommand()}`;
+}
+
+// Add a folder to this user's PATH as installers do: straight into the registry, keeping the value's
+// type, so entries like %USERPROFILE%\… stay as they were. Then a harmless change made through .NET,
+// which tells Windows to let programs started from now on see the new PATH. Needs no administrator
+// rights. Returns "added", "present", or null if it couldn't.
+function addToWindowsPath(dir) {
+  const script = [
+    "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)",
+    "$p = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+    "if (($p -split ';') -contains $env:BOA_BIN) { 'present'; exit 0 }",
+    "$k.SetValue('Path', ((@($p.TrimEnd(';'), $env:BOA_BIN) | Where-Object { $_ }) -join ';'), 'ExpandString')",
+    "[Environment]::SetEnvironmentVariable('BOA_SETUP_REFRESH', '1', 'User')",
+    "[Environment]::SetEnvironmentVariable('BOA_SETUP_REFRESH', $null, 'User')",
+    "'added'",
+  ].join("; ");
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true, env: { ...process.env, BOA_BIN: dir } });
+  const said = (r.stdout || "").trim().split(/\r?\n/).pop();
+  return r.status === 0 && ["added", "present"].includes(said) ? said : null;
 }
 
 function readText(file) {
@@ -849,10 +943,10 @@ async function runChecks(base, token, verbose) {
 async function cmdSetup(_c, a) {
   if (a.from) return restore(a);
   say(`Setting up boa ${VERSION}.\n`);
-  if (!nodeIsNewEnough()) die(`this Mac has Node.js ${process.versions.node}, and boa needs 22.12 or newer. Install the current LTS version from nodejs.org, then run setup again.`);
+  if (!nodeIsNewEnough()) die(`this ${COMPUTER} has Node.js ${process.versions.node}, and boa needs 22.12 or newer. Install the current LTS version from nodejs.org, then run setup again.`);
   say(`  Node.js ${process.versions.node}: fine`);
   const cfg = loadConfig();
-  if (a["apps-dir"]) cfg.apps_dir = path.resolve(a["apps-dir"].replace(/^~(?=\/|$)/, os.homedir()));
+  if (a["apps-dir"]) cfg.apps_dir = path.resolve(expandHome(a["apps-dir"]));
   // The two keys are made once and kept. Running setup again must never change them, or every
   // sign-in and every app's link to this computer would break.
   const fresh = !cfg.set_up_at;
@@ -861,7 +955,7 @@ async function cmdSetup(_c, a) {
 
   if (a.local) {
     // Only for trying setup out. It must never write over the keys of a real setup.
-    if (cfg.base_url && cfg.base_url !== LOCAL_BASE) die(`boa is already set up for real on this Mac (${cfg.base_url}). \`setup --local\` would replace its keys, so it won't run here. To use the practice copy, add --local to ordinary commands instead.`);
+    if (cfg.base_url && cfg.base_url !== LOCAL_BASE) die(`boa is already set up for real on this ${COMPUTER} (${cfg.base_url}). \`setup --local\` would replace its keys, so it won't run here. To use the practice copy, add --local to ordinary commands instead.`);
     ensureDevVars();
     cfg.base_url = LOCAL_BASE;
     cfg.admin_token = readEnvFile(path.join(WORKER, ".dev.vars")).ADMIN_TOKEN;
@@ -872,7 +966,7 @@ async function cmdSetup(_c, a) {
     say("  Checking the Cloudflare sign-in (the first time, this fetches Cloudflare's tool and can take a minute)…");
     const me = whoami();
     if (!me) {
-      die("this Mac isn't connected to a Cloudflare account yet.\n" +
+      die(`this ${COMPUTER} isn't connected to a Cloudflare account yet.\n` +
         `  Run: npx -y ${WRANGLER} login\n  A browser window opens: check it shows the right account, click Allow, then run \`boa setup\` again.`);
     }
     const accounts = me.accounts || [];
@@ -881,8 +975,8 @@ async function cmdSetup(_c, a) {
       die((a.account ? `the Cloudflare sign-in can't see an account "${a.account}".` : `the Cloudflare sign-in can see ${accounts.length} accounts, so say which one boa should use.`) +
         `\n${accounts.map((x) => `  ${x.id}  ${x.name}`).join("\n")}\n  Run: boa setup --account <id>`);
     }
-    if (cfg.base_url === LOCAL_BASE) die(`this Mac's boa settings belong to a practice copy. Remove ${home(CONFIG_DIR)} and run \`boa setup\` again.`);
-    if (cfg.account_id && cfg.account_id !== account.id) die(`boa on this Mac is already set up on a different Cloudflare account (${cfg.account_id}). To move it, remove ${home(CONFIG_DIR)} first (after a \`boa backup\`).`);
+    if (cfg.base_url === LOCAL_BASE) die(`this ${COMPUTER}'s boa settings belong to a practice copy. Remove ${home(CONFIG_DIR)} and run \`boa setup\` again.`);
+    if (cfg.account_id && cfg.account_id !== account.id) die(`boa on this ${COMPUTER} is already set up on a different Cloudflare account (${cfg.account_id}). To move it, remove ${home(CONFIG_DIR)} first (after a \`boa backup\`).`);
     say(`  Cloudflare: signed in${me.email ? ` as ${me.email}` : ""}, account "${account.name}"`);
     cfg.account_id = account.id;
     if (a.domain) cfg.domain = a.domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
@@ -925,20 +1019,32 @@ async function cmdSetup(_c, a) {
   say('  "Using the boa skill, make me a page where friends can pick dates for dinner."');
 }
 
+// Backups are zip files. Windows 10 and 11 have no zip or unzip, but their own tar.exe reads and
+// writes zips. It's called by its full path, so Git's tar (which can't) isn't picked up instead.
+const WINDOWS_TAR = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+function unzipTo(zip, dir) {
+  return IS_WIN ? spawnSync(WINDOWS_TAR, ["-x", "-f", zip, "-C", dir], { windowsHide: true }) : spawnSync("unzip", ["-q", zip, "-d", dir]);
+}
+function zipFolder(cwd, zip, folder) {
+  return IS_WIN
+    ? spawnSync(WINDOWS_TAR, ["-a", "-c", "-f", zip, folder], { cwd, encoding: "utf8", windowsHide: true })
+    : spawnSync("zip", ["-r", "-q", "-X", zip, folder], { cwd, encoding: "utf8" });
+}
+
 // boa setup --from <backup.zip>: a new Mac takes over an existing boa. Nothing is deployed.
 async function restore(a) {
-  const zip = path.resolve(a.from.replace(/^~(?=\/|$)/, os.homedir()));
+  const zip = path.resolve(expandHome(a.from));
   if (!fs.existsSync(zip)) die(`there is no file at ${zip}`);
   const existing = loadConfig();
-  if (existing.admin_token && !a.force) die(`boa is already set up on this Mac (${existing.base_url}). To replace its settings with the backup's, add --force.`);
+  if (existing.admin_token && !a.force) die(`boa is already set up on this ${COMPUTER} (${existing.base_url}). To replace its settings with the backup's, add --force.`);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "boa-restore-"));
   try {
-    if (spawnSync("unzip", ["-q", zip, "-d", tmp]).status !== 0) die("that file couldn't be opened as a zip");
+    if (unzipTo(zip, tmp).status !== 0) die("that file couldn't be opened as a zip");
     const root = path.join(tmp, "boa-backup");
     const cfg = readJson(path.join(root, "settings", "config.json"), null);
     if (!cfg?.admin_token || !cfg.base_url) die("that zip isn't a boa backup (it has no settings in it)");
     delete cfg.apps_dir; // where apps live is about this Mac, not the old one
-    if (a["apps-dir"]) cfg.apps_dir = path.resolve(a["apps-dir"].replace(/^~(?=\/|$)/, os.homedir()));
+    if (a["apps-dir"]) cfg.apps_dir = path.resolve(expandHome(a["apps-dir"]));
     saveConfig(cfg);
     writePrivate(PASSWORDS, JSON.stringify(readJson(path.join(root, "settings", "passwords.json"), {}), null, 2) + "\n");
     say(`Settings and keys restored to ${home(CONFIG_DIR)}/`);
@@ -955,7 +1061,7 @@ async function restore(a) {
     say(`boa command: ${linkCommand()}\n`);
     const up = await waitForWorker(cfg.base_url, cfg.admin_token, 0.3);
     if (!up) die(`the settings are back, but ${cfg.base_url} isn't answering. Check the internet connection and run \`boa doctor\`.`);
-    say(`This Mac now looks after boa at ${cfg.base_url} (${plural((await new Client(false).call("GET", "/apps")).length, "app")}). Nothing was changed on Cloudflare.`);
+    say(`This ${COMPUTER} now looks after boa at ${cfg.base_url} (${plural((await new Client(false).call("GET", "/apps")).length, "app")}). Nothing was changed on Cloudflare.`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -989,9 +1095,10 @@ async function cmdDoctor(c0, a) {
 
   const cfg = loadConfig();
   const local = a.local;
-  if (!local && !cfg.admin_token) bad("boa isn't set up on this Mac", "run `boa setup`, or `boa setup --from <backup.zip>` if it was set up on another Mac");
+  if (!local && !cfg.admin_token) bad(`boa isn't set up on this ${COMPUTER}`, `run \`boa setup\`, or \`boa setup --from <backup.zip>\` if it was set up on another ${COMPUTER}`);
   else if (!local) {
-    for (const f of [CONFIG, PASSWORDS].filter((x) => fs.existsSync(x))) {
+    // Windows has no such modes to check: other accounts can't open the user folder they're in.
+    for (const f of [CONFIG, PASSWORDS].filter((x) => !IS_WIN && fs.existsSync(x))) {
       if (fs.statSync(f).mode & 0o077) {
         fs.chmodSync(f, 0o600);
         note(`${home(f)} could be read by other accounts on this Mac: fixed`);
@@ -1018,7 +1125,7 @@ async function cmdDoctor(c0, a) {
       else bad(`the Worker is version ${w.version} but this folder is ${VERSION}`, "run `boa deploy`");
       const apps = JSON.parse((await request(base, "GET", "/_admin/apps", { headers: { Authorization: `Bearer ${token}` } })).body.toString("utf8"));
       note(`${plural(apps.length, "app")}${w.home ? `; the bare address leads to ${w.home}` : ""}`);
-    } else if (res?.status === 401) bad("the Worker refused this Mac's key", "restore the newest backup with `boa setup --from <backup.zip> --force`");
+    } else if (res?.status === 401) bad(`the Worker refused this ${COMPUTER}'s key`, "restore the newest backup with `boa setup --from <backup.zip> --force`");
     else if (res?.status === 503) bad("the Worker is there but has no keys", "run `boa deploy`");
     else if (res) bad(`${base} answered with an error (${res.status})`, "wait a few minutes and try again; if it stays, run `boa deploy`");
   }
@@ -1027,20 +1134,23 @@ async function cmdDoctor(c0, a) {
   if (fs.existsSync(path.join(skill, "SKILL.md"))) good(`Claude skill at ${home(skill)}`);
   else bad("Claude can't see the boa skill", "run `boa setup` again (it re-links the skill and changes nothing else)");
 
-  const onPath = (process.env.PATH || "").split(":").some((d) => {
-    try {
-      return fs.realpathSync(path.join(d, "boa")) === fs.realpathSync(__filename);
-    } catch {
-      return false;
-    }
-  });
+  // On Windows the command is boa.cmd, a file that runs this one, rather than a link to it.
+  const onPath = IS_WIN
+    ? (process.env.PATH || "").split(path.delimiter).some((d) => d && readText(path.join(d, "boa.cmd")).includes(SHIM_MARK) && readText(path.join(d, "boa.cmd")).includes(__filename))
+    : (process.env.PATH || "").split(":").some((d) => {
+      try {
+        return fs.realpathSync(path.join(d, "boa")) === fs.realpathSync(__filename);
+      } catch {
+        return false;
+      }
+    });
   if (onPath) good("the `boa` command is on the PATH");
-  else note(`the \`boa\` command isn't on this window's PATH. Use ${home(__filename)}, or run \`boa setup\` again and open a new window`);
+  else note(`the \`boa\` command isn't on this window's PATH. Use ${IS_WIN ? `node ${home(__filename)}` : home(__filename)}, or run \`boa setup\` again and open a new window${IS_WIN ? " (on Windows, restart the Claude app too)" : ""}`);
 
   if (!local) {
     const me = whoami();
     if (me) good(`Cloudflare sign-in works${me.email ? ` (${me.email})` : ""}: needed only for \`boa deploy\` and \`boa update\``);
-    else note(`this Mac isn't signed in to Cloudflare. Apps still work; before \`boa deploy\` or \`boa update\`, run: npx -y ${WRANGLER} login`);
+    else note(`this ${COMPUTER} isn't signed in to Cloudflare. Apps still work; before \`boa deploy\` or \`boa update\`, run: npx -y ${WRANGLER} login`);
   }
 
   if (fs.existsSync(path.join(REPO, ".git"))) {
@@ -1085,8 +1195,8 @@ async function cmdUpdate(_c, a) {
 
 async function cmdDeploy() {
   const cfg = loadConfig();
-  if (!cfg.admin_token) die("boa isn't set up on this Mac yet: run `boa setup`");
-  if (!whoami()) die(`this Mac isn't signed in to Cloudflare. Run: npx -y ${WRANGLER} login   then try again.`);
+  if (!cfg.admin_token) die(`boa isn't set up on this ${COMPUTER} yet: run \`boa setup\``);
+  if (!whoami()) die(`this ${COMPUTER} isn't signed in to Cloudflare. Run: npx -y ${WRANGLER} login   then try again.`);
   say("Putting this folder's version of boa on the internet (about a minute)…");
   const d = deployWorker(cfg);
   if (!d.ok) die(`Cloudflare didn't accept the Worker:\n${d.output.trim().split("\n").slice(-25).map((l) => `  | ${l}`).join("\n")}`);
@@ -1102,7 +1212,7 @@ async function cmdDeploy() {
 // One zip with everything needed to look after these apps from another Mac: the settings and keys,
 // each app's page files, and a copy of every app's answers as they are right now.
 async function cmdBackup(c, a) {
-  const dest = path.resolve((a._[0] || path.join(os.homedir(), "Documents")).replace(/^~(?=\/|$)/, os.homedir()));
+  const dest = path.resolve(expandHome(a._[0] || path.join(os.homedir(), "Documents")));
   if (!fs.existsSync(dest) || !fs.statSync(dest).isDirectory()) die(`${dest} isn't a folder`);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "boa-backup-"));
   try {
@@ -1112,7 +1222,7 @@ async function cmdBackup(c, a) {
     fs.mkdirSync(path.join(root, "apps"));
     for (const f of ["config.json", "passwords.json"]) if (fs.existsSync(path.join(CONFIG_DIR, f))) fs.copyFileSync(path.join(CONFIG_DIR, f), path.join(root, "settings", f));
     const apps = await c.call("GET", "/apps");
-    const skip = (src) => !/(^|\/)(node_modules|\.git|\.DS_Store)$/.test(src);
+    const skip = (src) => !/(^|[\\/])(node_modules|\.git|\.DS_Store)$/.test(src);
     let folders = 0;
     for (const x of apps) {
       fs.writeFileSync(path.join(root, "answers", `${x.slug}.json`), JSON.stringify(await c.call("GET", `/apps/${x.slug}/export`), null, 2) + "\n");
@@ -1127,17 +1237,17 @@ async function cmdBackup(c, a) {
       `boa backup, made ${new Date().toString()}\nFor ${c.base}\n\n` +
       "This file holds the keys to your apps: anyone who has it can read every answer and change or delete every app. Keep it private.\n\n" +
       "settings/  the keys and each app's password\napps/      each app's page files\nanswers/   a copy of every app's answers and bookings on the day of the backup\n\n" +
-      "To look after your apps from a new Mac: install boa (see its README), then run\n  boa setup --from <this zip file>\n");
+      `To look after your apps from a new ${COMPUTER}: install boa (see its README), then run\n  boa setup --from <this zip file>\n`);
     // Made inside the private temporary folder and only then moved, so it is never readable by others.
     const made = path.join(tmp, "backup.zip");
-    const r = spawnSync("zip", ["-r", "-q", "-X", made, "boa-backup"], { cwd: tmp, encoding: "utf8" });
+    const r = zipFolder(tmp, made, "boa-backup");
     if (r.status !== 0) die(`couldn't write the zip: ${(r.stderr || "").trim()}`);
     fs.chmodSync(made, 0o600);
     const out = path.join(dest, `boa-backup-${stampNow()}.zip`);
     fs.copyFileSync(made, out, fs.constants.COPYFILE_EXCL);
     fs.chmodSync(out, 0o600);
     say(`Backed up ${plural(apps.length, "app")} (${plural(folders, "folder")} of page files, and everyone's answers) to\n  ${out}`);
-    say("It holds the keys to your apps, so don't send it to anyone. To use it on a new Mac: boa setup --from <that file>");
+    say(`It holds the keys to your apps, so don't send it to anyone. To use it on a new ${COMPUTER}: boa setup --from <that file>`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -1182,7 +1292,7 @@ const COMMANDS = {
   reset: ["<app> [--yes]", "clear all answers, bookings and history (saves a copy first)", cmdReset, [], ["yes", "no-copy"], true],
   rm: ["<app> [--yes]", "delete an app for good (saves its answers first)", cmdRm, [], ["yes", "no-copy"], true],
   home: ["[app] [--none]", "choose the app that the bare address leads to", cmdHome, [], ["none"], true],
-  setup: ["[--subdomain NAME] [--domain apps.example.com] [--account ID] [--apps-dir DIR] [--from backup.zip]", "set boa up on this Mac (safe to run again)", cmdSetup, ["subdomain", "domain", "account", "apps-dir", "from"], ["verbose", "force"], false],
+  setup: ["[--subdomain NAME] [--domain apps.example.com] [--account ID] [--apps-dir DIR] [--from backup.zip]", `set boa up on this ${COMPUTER} (safe to run again)`, cmdSetup, ["subdomain", "domain", "account", "apps-dir", "from"], ["verbose", "force"], false],
   doctor: ["", "look for problems and say how to fix them", cmdDoctor, [], [], false],
   check: ["[--verbose]", "test everything end to end with throwaway apps (half a minute)", cmdCheck, [], ["verbose"], true],
   update: ["[--redeploy]", "fetch the newest boa, put it on the internet and check it", cmdUpdate, [], ["redeploy"], false],

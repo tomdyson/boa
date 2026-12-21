@@ -12,7 +12,7 @@ The person you are working for is not a programmer. Make the technical choices y
 - **The boa folder** holds the tool and this skill (usually `~/Apps/boa`; `boa doctor` prints where). Never edit it: `boa update` replaces it.
 - **Each app's page files** live in their own folder beside it: `~/Apps/<app>/`.
 - **Settings and keys** are in `~/.config/boa/`. Never print, copy or send anything from there.
-- **The command** is `boa`. If the shell can't find it, use `~/Apps/boa/cli/boa`. `boa help` lists everything.
+- **The command** is `boa`. If the shell can't find it, use `node ~/Apps/boa/cli/boa`. `boa help` lists everything.
 
 ## Choosing the settings
 
@@ -85,7 +85,7 @@ Work these out from what the person says, then tell them in a sentence or two wh
 - **A closed app** shows a banner by itself; `:disabled="$store.boa.closed"` on a `fieldset` locks the inputs.
 - **Look:** as the templates: warm paper background with faint stripes, white rounded cards, serif headings, terracotta `#E76F51` for the main action, green for done. Keep it calm and plain. Write the page's words for its readers, not for the owner.
 - **Collect no more personal details than the app needs.** A name is usually enough; an email address only if the owner will need to get in touch.
-- **Pictures:** resize big photos first (`sips -Z 1600 photo.jpg`). Simple diagrams are best as inline SVG. Files and folders whose names start with `_` or `.` are not uploaded.
+- **Pictures:** resize big photos first (on a Mac, `sips -Z 1600 photo.jpg`). Simple diagrams are best as inline SVG. Files and folders whose names start with `_` or `.` are not uploaded.
 
 ## Sign-up pages
 

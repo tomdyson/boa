@@ -4,13 +4,13 @@ Small web apps on your own Cloudflare account, made by describing them to Claude
 
 Say "make me a page where friends can pick dates for dinner" or "a sign-up page for my Tuesday classes, twelve places each". A few minutes later you have a web page with its own address. People tick, choose, write or book on it; their answers are saved as they go; and you can ask Claude what everyone said, or look on your phone.
 
-boa is the machinery behind that: one small program that runs on Cloudflare and serves every app you make, a `boa` command for your Mac, and a skill that teaches Claude how to use it. It runs on Cloudflare's free plan, with no payment card.
+boa is the machinery behind that: one small program that runs on Cloudflare and serves every app you make, a `boa` command for your Mac or Windows computer, and a skill that teaches Claude how to use it. It runs on Cloudflare's free plan, with no payment card.
 
 If you are not a programmer, you don't need to read past the next section. The [guide](https://boa.tomd.org/guide/) walks you through it, and Claude does the typing.
 
 ## Installing
 
-You need a Mac, [Node.js](https://nodejs.org) 22.12 or newer, git, a free Cloudflare account, and Wrangler (Cloudflare's own tool) signed in to it: `npx wrangler login`.
+You need a Mac or a Windows 10 or 11 computer, [Node.js](https://nodejs.org) 22.12 or newer, git ([Git for Windows](https://git-scm.com/downloads/win) on Windows), a free Cloudflare account, and Wrangler (Cloudflare's own tool) signed in to it: `npx wrangler login`.
 
 ```bash
 git clone https://github.com/tomdyson/boa.git ~/Apps/boa
@@ -20,14 +20,16 @@ git clone https://github.com/tomdyson/boa.git ~/Apps/boa
 ~/Apps/boa/cli/boa setup
 ```
 
-`boa setup` checks Node.js and the Cloudflare sign-in, makes two long random keys and stores them on your Mac, puts the Worker on your Cloudflare account, links the Claude skill and the `boa` command, and then tests everything end to end. It is safe to run again: it never replaces the keys.
+On Windows, run setup through Node: `node ~/Apps/boa/cli/boa setup`.
+
+`boa setup` checks Node.js and the Cloudflare sign-in, makes two long random keys and stores them on your computer, puts the Worker on your Cloudflare account, links the Claude skill and the `boa` command, and then tests everything end to end. It is safe to run again: it never replaces the keys.
 
 - A new Cloudflare account hasn't yet chosen the name that ends its addresses (`boa.<name>.workers.dev`). Setup asks for one rather than letting Cloudflare make one up: `boa setup --subdomain <name>`.
 - To use your own domain instead, once it is active on Cloudflare: `boa setup --domain apps.example.com`.
 
 Then start a new Claude session and ask for an app.
 
-## What goes where on your Mac
+## What goes where on your computer
 
 | Place | What |
 |---|---|
@@ -36,7 +38,7 @@ Then start a new Claude session and ask for an app.
 | `~/Apps/boa-exports/` | copies of answers, saved whenever an app is reset or deleted |
 | `~/.config/boa/` | settings and keys, readable only by you. Never share them. |
 | `~/.claude/skills/boa` | a link to `skill/` here, which is how Claude knows about boa |
-| `~/.local/bin/boa` | a link to `cli/boa` here, which is what makes `boa` a command |
+| `~/.local/bin/boa` | a link to `cli/boa` here, which is what makes `boa` a command. On Windows, instead, two small files that run `cli/boa`: `boa` for Git Bash and `boa.cmd` for PowerShell and cmd |
 
 ## How it fits together
 
@@ -112,7 +114,7 @@ boa setup --from ~/Documents/boa-backup-20270114-093000.zip
 
 1. `boa backup` if you want to keep the answers.
 2. Delete the Worker, which deletes every app, file and answer with it: `cd ~/Apps/boa/worker && npx wrangler delete` (or in the Cloudflare dashboard: Workers & Pages, then boa, then Settings, then Delete).
-3. Delete from your Mac: `~/Apps/boa`, `~/.config/boa`, the links `~/.claude/skills/boa` and `~/.local/bin/boa`, and the two lines `boa setup` added to the end of `~/.zshrc`.
+3. Delete from your Mac: `~/Apps/boa`, `~/.config/boa`, the links `~/.claude/skills/boa` and `~/.local/bin/boa`, and the two lines `boa setup` added to the end of `~/.zshrc`. On Windows: the same folders, `boa` and `boa.cmd` in `~/.local/bin`, the two lines at the end of `~/.bashrc`, and `.local\bin` from your user Path (search the Start menu for "environment variables").
 4. To withdraw Claude's access to Cloudflare: `npx wrangler logout`.
 
 Your page files in `~/Apps/<app>/` are yours to keep or delete.
@@ -136,5 +138,6 @@ node scripts/test-setup.js       # setup, backup, restore and update, from a cle
 - `worker/wrangler.toml` has no account or domain in it; those live in each person's `~/.config/boa/`. Durable Object migrations there are append-only.
 - The version is in `worker/src/version.js`. A release is a tag like `v1`; `main` always points at the newest one, so a fresh clone is the latest release and `boa update` moves to the highest tag.
 - `templates/` holds the three starting pages, and `guide/` the guide itself, which is a boa app.
+- Windows differs in a few places, each marked `IS_WIN` in `cli/boa`: npx and Tailwind run through Node itself, the skill is a junction, the command is two small files, zips go through Windows' own `tar.exe`. GitHub Actions runs `scripts/test-setup.js` on macOS and Windows for every push (`.github/workflows/test.yml`). `.gitattributes` keeps every file's line endings as LF on Windows checkouts too.
 
 MIT licence. Alpine.js (MIT) and the Inter and Gowun Batang fonts (SIL Open Font License) are included under `worker/src/vendor/`.

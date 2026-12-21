@@ -35,11 +35,21 @@
     <h1 class="serif mt-1 text-3xl sm:text-4xl">Build your own little apps</h1>
     <div class="mt-4 max-w-2xl space-y-3 text-stone-700 leading-relaxed">
       <p>When I build simple web apps, I no longer write code - I describe what I want to an AI coding assistant, which I've already taught how to make apps and host them for free on a platform called Cloudflare.</p>
-      <p>This guide gets you set up to do the same, on a Mac. By the end you'll have your own <strong>app machine</strong>, called <em>boa</em>: say "make me a page where friends can pick dates for dinner" and a few minutes later you'll have a private web page, with a password, where people tick boxes and leave notes. Or say "make a sign-up page for my Tuesday classes, twelve places each" and you'll have a booking page anyone can use. Answers and bookings will save as they go, and you can ask Claude what everyone said or who's coming.</p>
-      <p><strong>This page is itself one of those apps.</strong> Open it on the Mac you'll be building on, tick things off as you go, and if you get stuck, write in the box at the end of each step. I'll see what you write, though not straight away: if you want to carry on today, message me as well. Your ticks and notes are private: only you and I can see them. They're tied to this browser, so if you'd like to carry on from another computer, ask me for a link that brings them with you.</p>
+      <p>This guide gets you set up to do the same, on a Mac or a Windows computer. By the end you'll have your own <strong>app machine</strong>, called <em>boa</em>: say "make me a page where friends can pick dates for dinner" and a few minutes later you'll have a private web page, with a password, where people tick boxes and leave notes. Or say "make a sign-up page for my Tuesday classes, twelve places each" and you'll have a booking page anyone can use. Answers and bookings will save as they go, and you can ask Claude what everyone said or who's coming.</p>
+      <p><strong>This page is itself one of those apps.</strong> Open it on the computer you'll be building on, tick things off as you go, and if you get stuck, write in the box at the end of each step. I'll see what you write, though not straight away: if you want to carry on today, message me as well. Your ticks and notes are private: only you and I can see them. They're tied to this browser, so if you'd like to carry on from another computer, ask me for a link that brings them with you.</p>
     </div>
 
-    <div class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-stone-600" x-cloak x-show="$store.boa.ready">
+    <div class="mt-5 flex flex-wrap items-center gap-2 text-sm" x-cloak x-show="$store.boa.ready" role="group" aria-label="The computer you're building on">
+      <span class="text-stone-600">I'm building on</span>
+      <template x-for="c in computers" :key="c.id">
+        <button type="button" @click="$store.boa.save('cfg.computer', c.id)" :disabled="Boolean($store.boa.closed)" :aria-pressed="String(platform() === c.id)"
+                class="rounded-full px-3 py-1 font-medium transition"
+                :class="platform() === c.id ? 'bg-[var(--ink)] text-white' : 'bg-white text-stone-700 outline outline-1 outline-stone-300 hover:bg-stone-50'"
+                x-text="c.label"></button>
+      </template>
+    </div>
+
+    <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-stone-600" x-cloak x-show="$store.boa.ready">
       <span><strong x-text="doneCount()"></strong> of <span x-text="steps.length"></span> steps done</span>
       <span x-show="$store.boa.me">You're signed in as <strong x-text="$store.boa.me"></strong>
         <button type="button" class="underline decoration-stone-300 underline-offset-2 hover:decoration-stone-600" @click="$store.boa.rename()">change</button></span>
@@ -56,11 +66,11 @@
   <section class="card mb-6 p-5 sm:p-7">
     <h2 class="serif text-xl sm:text-2xl">How it fits together</h2>
     <figure class="mt-4 rounded-xl bg-stone-50 p-3 sm:p-4">
-      <svg viewBox="0 0 640 170" class="w-full" role="img" aria-label="You talk to Claude on your Mac. Claude builds and uploads apps to your Cloudflare account. Friends open the apps on their phones with a link and password, and their answers are saved in Cloudflare, where Claude can read them back.">
+      <svg viewBox="0 0 640 170" class="w-full" role="img" aria-label="You talk to Claude on your computer. Claude builds and uploads apps to your Cloudflare account. Friends open the apps on their phones with a link and password, and their answers are saved in Cloudflare, where Claude can read them back.">
         <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a8a29e"/></marker></defs>
         <g font-family="Inter, sans-serif" fill="#2B2B2B">
           <rect x="4" y="30" width="170" height="104" rx="14" fill="#fff" stroke="#d6d3d1"/>
-          <text x="89" y="62" text-anchor="middle" font-size="14" font-weight="600">Your Mac</text>
+          <text x="89" y="62" text-anchor="middle" font-size="14" font-weight="600">Your computer</text>
           <text x="89" y="86" text-anchor="middle" font-size="12" fill="#57534e">You describe it,</text>
           <text x="89" y="104" text-anchor="middle" font-size="12" fill="#57534e">Claude builds it</text>
           <rect x="235" y="22" width="170" height="120" rx="14" fill="#FDEEE9" stroke="#E76F51"/>
@@ -99,7 +109,7 @@
       </div>
       <h2 class="serif mt-1 text-xl sm:text-2xl" x-text="s.title"></h2>
       <!-- Written by Tom, never by visitors: x-html is safe here. -->
-      <div class="prose-step mt-3 text-[0.95rem] leading-relaxed text-stone-700" x-html="s.body"></div>
+      <div class="prose-step mt-3 text-[0.95rem] leading-relaxed text-stone-700" x-html="html(s.body)"></div>
 
       <template x-if="s.address">
         <fieldset :disabled="$store.boa.closed" class="mt-4">
@@ -134,11 +144,11 @@
         </div>
       </template>
 
-      <div class="prose-step mt-4 text-[0.95rem] leading-relaxed text-stone-700" x-show="s.after" x-html="s.after"></div>
+      <div class="prose-step mt-4 text-[0.95rem] leading-relaxed text-stone-700" x-show="s.after" x-html="html(s.after)"></div>
 
       <fieldset class="mt-5 grid gap-2" :disabled="$store.boa.closed">
         <legend class="mb-1 text-sm font-medium">Tick off as you go</legend>
-        <template x-for="t in s.ticks" :key="t.id">
+        <template x-for="t in ticksFor(s)" :key="t.id">
           <label class="flex cursor-pointer gap-3 rounded-xl p-3 outline outline-1 outline-stone-200 transition hover:bg-stone-50
                         has-[:checked]:bg-emerald-50 has-[:checked]:outline-[var(--emerald)]">
             <input type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-[var(--emerald)]"
@@ -166,7 +176,7 @@
         <li><strong>Ask it to explain.</strong> "Explain that like I've never done this before" always works. So does "why are you asking me that?"</li>
         <li><strong>If it's going round in circles,</strong> press the stop button and say "Stop. Tell me in plain English what you're trying to do and what's going wrong."</li>
         <li><strong>A long conversation gets muddled.</strong> Start a fresh one and say "Run boa doctor and tell me in plain English what it says."</li>
-        <li><strong>If in doubt about a permission request, say no</strong> and ask what it was for. Apart from your Apps folder, Claude should only need four places, all in your home folder: where it installed Node.js, its own skills (<code>.claude</code>), boa's settings (<code>.config</code>) and the boa command (<code>.local</code>, plus one line in a file called <code>.zshrc</code> so your Mac can find it).</li>
+        <li><strong>If in doubt about a permission request, say no</strong> and ask what it was for. Apart from your Apps folder, Claude should only need four places, all in your home folder: where it installed Node.js, its own skills (<code>.claude</code>), boa's settings (<code>.config</code>) and the boa command (<code>.local</code>, plus one line in a file called <span x-show="!win()"><code>.zshrc</code> so your Mac can find it</span><span x-show="win()" x-cloak><code>.bashrc</code>, and that folder added to your Windows PATH, so your computer can find it</span>).</li>
         <li>Or write in the box under the step you're on and I'll have a look.</li>
       </ul>
     </div>
@@ -197,11 +207,23 @@ document.addEventListener("alpine:init", () => {
       const v = String(this.$store.boa.val("cfg.idea", "") || "").trim();
       return v || "a page where friends can pick which Saturdays in January suit them for dinner, and say what they'd bring";
     },
-    isDone(s) { return s.ticks.every(t => this.$store.boa.includes(s.id + ".ticks", t.id)); },
+    // Mac or Windows: what the reader picked at the top, or a guess from their browser until they do.
+    computers: [{ id: "mac", label: "a Mac" }, { id: "windows", label: "Windows" }],
+    platform() {
+      const picked = this.$store.boa.val("cfg.computer", "");
+      if (picked === "mac" || picked === "windows") return picked;
+      return /win/i.test(navigator.userAgentData?.platform || navigator.platform || "") ? "windows" : "mac";
+    },
+    win() { return this.platform() === "windows"; },
+    pc() { return this.win() ? "computer" : "Mac"; },
+    // A step's text is either fixed, or a function of the page when it differs between Mac and Windows.
+    html(v) { return typeof v === "function" ? v(this) : v || ""; },
+    ticksFor(s) { return s.ticks.filter(t => !t.only || t.only === this.platform()); },
+    isDone(s) { return this.ticksFor(s).every(t => this.$store.boa.includes(s.id + ".ticks", t.id)); },
     doneCount() { return this.steps.filter(s => this.isDone(s)).length; },
     async copy(p) {
       try { await navigator.clipboard.writeText(p.text(this)); this.copied = p.id; setTimeout(() => { if (this.copied === p.id) this.copied = null; }, 2000); }
-      catch { alert("Couldn't copy automatically: select the text in the dark box and press ⌘C."); }
+      catch { alert(`Couldn't copy automatically: select the text in the dark box and press ${this.win() ? "Ctrl+C" : "⌘C"}.`); }
     },
 
     // Keys come from these ids (accounts.ticks, accounts.note): never change an id once the page is shared.
@@ -225,37 +247,48 @@ document.addEventListener("alpine:init", () => {
       {
         id: "claude-app", time: "5 minutes",
         title: "Install the Claude app",
-        body: `
+        body: (p) => p.win() ? `
+          <ol>
+            <li><strong>The Claude desktop app.</strong> Download it from <a href="https://claude.com/download" target="_blank" rel="noopener">claude.com/download</a>, open the file and follow the installer. Open Claude and sign in. You'll see a <em>Code</em> option alongside <em>Chat</em>: that's where we'll work.</li>
+            <li><strong>Git for Windows.</strong> Claude uses it to run commands on Windows, and to fetch boa in step 5. Download it from <a href="https://git-scm.com/downloads/win" target="_blank" rel="noopener">git-scm.com/downloads/win</a>, open the file, and click <em>Next</em> through every screen: the choices it starts with are the right ones. If Windows asks whether to let it make changes to your device, click <em>Yes</em>. (On a work laptop, you may need your IT team for this.)</li>
+            <li><strong>A folder to work in.</strong> Open File Explorer, click in the address bar at the top, type <code>%USERPROFILE%</code> and press Enter: that's your user folder. Right-click an empty space, choose <em>New → Folder</em>, and call it <strong>Apps</strong>. Everything Claude installs and builds will live in there. (Not inside Documents or Desktop: if OneDrive backs those up, the thousands of small files Claude creates will clog it.)</li>
+          </ol>
+          <p>Those are the only things you install yourself. Claude installs the rest.</p>` : `
           <ol>
             <li><strong>The Claude desktop app.</strong> Download it from <a href="https://claude.com/download" target="_blank" rel="noopener">claude.com/download</a>, open the file, and drag Claude into Applications. Open it and sign in. You'll see a <em>Code</em> option alongside <em>Chat</em>: that's where we'll work.</li>
             <li><strong>A folder to work in.</strong> In Finder, choose <em>Go → Home</em>, then make a new folder called <strong>Apps</strong> (File → New Folder). Everything Claude installs and builds will live in there. (Not inside Documents: if your Documents folder syncs to iCloud, the thousands of small files Claude creates will clog it.)</li>
           </ol>
           <p>That's the only thing you install yourself. Claude installs the rest.</p>`,
+        // A tick with `only` shows on that computer alone. Ids are keys: never change one once shared.
         ticks: [
           { id: "app", label: "Claude desktop app installed, and I'm signed in" },
+          { id: "git", label: "Git for Windows installed", only: "windows" },
           { id: "folder", label: "I've made an Apps folder" },
         ],
       },
       {
         id: "claude-code", time: "10 minutes",
         title: "Meet Claude Code",
-        body: `
-          <p>In the Claude app, switch to <strong>Code</strong>. Depending on the version of the app, it may be a tab labelled <em>Code</em> or a button that looks like <code>&lt;/&gt;</code>. Click <strong>+ New</strong> at the top of the sidebar on the left to start a session and, when it asks for a folder, choose the <strong>Apps</strong> folder you just made. (In the folder chooser, Shift-Command-H jumps to your home folder.)</p>
+        body: (p) => `
+          <p>In the Claude app, switch to <strong>Code</strong>. Depending on the version of the app, it may be a tab labelled <em>Code</em> or a button that looks like <code>&lt;/&gt;</code>. Click <strong>+ New</strong> at the top of the sidebar on the left to start a session and, when it asks for a folder, choose the <strong>Apps</strong> folder you just made. ${p.win() ? "(In the folder chooser, type <code>%USERPROFILE%</code> in the address bar and press Enter to jump to your user folder.)" : "(In the folder chooser, Shift-Command-H jumps to your home folder.)"}</p>
           <p>As of November 2026, I recommend using <strong>Opus 5.5</strong>. You'll find it in the model options just below the box where you type to Claude.</p>
           <p>Then paste this in and send it:</p>`,
         prompts: [
-          { id: "hello", label: "Your first message", text: () =>
+          { id: "hello", label: "Your first message", text: (page) => page.win() ?
+`Hello! I'm not a programmer, and I'm going to use you to make small web apps on Cloudflare, which will need Node.js. Please check whether this Windows computer has Node.js and npm. If not, install the current LTS version of Node.js from nodejs.org: use the Windows zip download rather than the installer, unpack it into a folder in my user folder, and add that folder to my user PATH, so it doesn't need administrator rights and future sessions can find it. Explain what you're doing in plain English, and finish by showing me which version is installed.` :
 `Hello! I'm not a programmer, and I'm going to use you to make small web apps on Cloudflare, which will need Node.js. Please check whether this Mac has Node.js and npm. If not, install the current LTS version of Node.js from nodejs.org into my home folder, so it doesn't need my Mac password, and make sure future sessions can find it. Explain what you're doing in plain English, and finish by showing me which version is installed.` },
         ],
-        after: `
-          <p><strong>Node.js</strong> is a free tool that boa runs on. Claude downloads it from the official website and puts it in your home folder, so it won't need your Mac password.</p>
+        after: (p) => `
+          <p><strong>Node.js</strong> is a free tool that boa runs on. Claude downloads it from the official website and puts it in your ${p.win() ? "user folder, so it won't need administrator rights" : "home folder, so it won't need your Mac password"}.</p>
           <p><strong>Things you'll notice:</strong></p>
           <ul>
             <li><strong>Claude asks permission</strong> before it runs a command or changes a file. Read what it says it's about to do; if it makes sense, allow it. When you're comfortable, you can allow a kind of action for the rest of the session so it stops asking about every little thing.</li>
             <li><strong>You can type to it at any time,</strong> even while it's working, and there's a stop button if it heads somewhere you didn't mean.</li>
-            <li><strong>If a Mac pop-up offers to install "command line developer tools",</strong> click <em>Install</em>. It's Apple's own package, and it gives Claude a tool called git, which is how it fetches boa in step 5. It can take ten minutes; carry on meanwhile.</li>
+            ${p.win()
+              ? `<li><strong>If Claude can't find Node.js straight after installing it,</strong> quit the Claude app completely (if its icon stays by the clock, right-click it and choose <em>Quit</em>), open it again, and start a new Code session. Windows only tells apps about newly installed tools when they start.</li>`
+              : `<li><strong>If a Mac pop-up offers to install "command line developer tools",</strong> click <em>Install</em>. It's Apple's own package, and it gives Claude a tool called git, which is how it fetches boa in step 5. It can take ten minutes; carry on meanwhile.</li>`}
           </ul>
-          <p class="tip">If Claude struggles to install Node.js, you can do it yourself instead: go to <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a>, download the macOS installer marked <em>LTS</em>, open it and click through. Then start a new Code session and ask again.</p>`,
+          <p class="tip">If Claude struggles to install Node.js, you can do it yourself instead: go to <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a>, download the ${p.win() ? "Windows installer" : "macOS installer"} marked <em>LTS</em>, open it and click through. Then ${p.win() ? "quit and reopen the Claude app, start a new Code session" : "start a new Code session"} and ask again.</p>`,
         ticks: [
           { id: "session", label: "I've started a Code session in my Apps folder" },
           { id: "checked", label: "Claude says Node.js is installed and shows me its version" },
@@ -269,9 +302,9 @@ document.addEventListener("alpine:init", () => {
           { id: "login", label: "Connect to Cloudflare", text: () =>
 `Please connect to my Cloudflare account using Cloudflare's own tool, Wrangler (run "npx wrangler login"). A browser window will open for me to approve it: tell me what I'll see and what to click. When it's done, check it worked by showing me which Cloudflare account we're connected to.` },
         ],
-        after: `
+        after: (p) => `
           <p>A Cloudflare page opens in your browser asking you to allow <em>Wrangler</em> to access your account. Check it's your account, then click <strong>Allow</strong>. Go back to Claude: it should tell you your account's email address.</p>
-          <p class="tip">This gives Claude, on your Mac, permission to manage your Cloudflare account. While there's no card on the account, it can't spend money. You can withdraw the permission at any time: ask Claude to "log out of Cloudflare", or in Cloudflare go to your profile, then <em>Access Management → Connected Applications</em>, and revoke Wrangler.</p>`,
+          <p class="tip">This gives Claude, on your ${p.pc()}, permission to manage your Cloudflare account. While there's no card on the account, it can't spend money. You can withdraw the permission at any time: ask Claude to "log out of Cloudflare", or in Cloudflare go to your profile, then <em>Access Management → Connected Applications</em>, and revoke Wrangler.</p>`,
         ticks: [
           { id: "allowed", label: "I clicked Allow on the Cloudflare page" },
           { id: "confirmed", label: "Claude confirmed which account it's connected to" },
@@ -288,18 +321,18 @@ document.addEventListener("alpine:init", () => {
 `Please install boa for me. It's a free, open-source tool for making small web apps on my own Cloudflare account. I'm not a programmer: explain what you're doing in plain English as you go, and only ask me questions I can actually answer.
 
 1. Fetch the latest release of https://github.com/tomdyson/boa with git into a folder called "boa" inside this folder (my Apps folder), and read its README. Don't change anything inside the boa folder, now or later.
-2. Run its setup: ./boa/cli/boa setup${page.address() && page.address() !== "boa" ? ` --subdomain ${page.address()}` : ""}
+2. Run its setup: ${page.win() ? "node boa/cli/boa setup" : "./boa/cli/boa setup"}${page.address() && page.address() !== "boa" ? ` --subdomain ${page.address()}` : ""}
    It puts boa on my Cloudflare account and tests it, which takes a few minutes. ${page.address() && page.address() !== "boa" ? `If Cloudflare says the name "${page.address()}" is taken, ask me for another.` : "If it says my Cloudflare account needs a name for its web addresses, ask me what I'd like: don't choose one for me."} If it stops with any other problem, tell me in plain English what it says and what you suggest.
-3. When setup has finished, run "boa check" and tell me whether every check passed.
+3. When setup has finished, run "boa check" and tell me whether every check passed.${page.win() ? ` If the "boa" command isn't found yet, use "node boa/cli/boa" instead, here and below.` : ""}
 4. Then make a small test app from boa's checklist template, publish it, and open it in the browser so I can see it and tick something. Tell me its address so I can open it on my phone too. When I say I've seen it, delete it.
 
 Finish by telling me the address my apps will start with.` },
         ],
-        after: `
+        after: (p) => `
           <p><strong>While it works:</strong></p>
           <ul>
             <li><strong>Stay nearby.</strong> Claude stops and waits whenever it needs a yes from you. When it asks about a kind of command you've already allowed, choose the option to always allow it.</li>
-            <li><strong>Keep your Mac plugged in and awake.</strong></li>
+            <li><strong>Keep your ${p.pc()} plugged in and awake.</strong></li>
             <li><strong>If Claude says you've reached your usage limit,</strong> nothing is lost. It tells you when the limit resets: come back then and say "carry on".</li>
             <li><strong>Claude opens the test app for you,</strong> either beside the chat in the Claude app or in your web browser. Either is fine.</li>
           </ul>
@@ -327,9 +360,9 @@ Finish by telling me the address my apps will start with.` },
           { id: "owner", label: "To check from your phone", text: () =>
 `Using the boa skill, give me the owner link for my app, so I can see the answers on my phone.` },
         ],
-        after: `
+        after: (p) => `
           <p>Ask for changes in plain English: "make the dates bigger", "add a question about dietary requirements", "it looks squashed on my phone". Claude updates the app and republishes it; answers already given are kept.</p>
-          <p>Open the owner link on your phone and you can see who's answered or booked at any time, without your Mac.</p>
+          <p>Open the owner link on your phone and you can see who's answered or booked at any time, without your ${p.pc()}.</p>
           <p class="tip">Send the link yourself, by email, WhatsApp or on your website. If the app has a password, it's good practice to send that in a separate message.</p>`,
         ticks: [
           { id: "made", label: "Claude made my app and I've seen the preview" },
@@ -341,13 +374,13 @@ Finish by telling me the address my apps will start with.` },
       {
         id: "looking-after", time: "5 minutes, then forever",
         title: "Look after your apps",
-        body: `
+        body: (p) => `
           <ul>
             <li><strong>When an app has done its job,</strong> ask Claude to close it (people can still see it, but not change it), or delete it. Deleting saves a copy of the answers in your Apps folder first.</li>
             <li><strong>Keep personal data to a minimum.</strong> On a shared page, everyone with the password sees everything on it, including all the answers, so don't put anything there you wouldn't put in a group email. On a sign-up page, people only see their own booking, but ask only for what you need (a name and an email address is usually enough). Delete anything sensitive as soon as it's served its purpose.</li>
             <li><strong>What sign-up pages don't do.</strong> Nobody gets a confirmation email, and neither do you: check your owner link to see who's booked. After booking, people see a private link for changing or cancelling. If they lose it they'll ask you, and you can ask Claude to remove their booking. Names and email addresses are taken on trust, so where a no-show would cost you money, confirm with people yourself.</li>
-            <li><strong>Back up now and then.</strong> Say "back up boa to my Documents folder". Claude saves one file with everything needed to look after your apps from another Mac. It holds the keys to your app machine, so don't send it to anyone. Your apps and people's answers live on Cloudflare, so they survive a lost laptop, but without a backup you'd have no way to manage them.</li>
-            <li><strong>New Mac?</strong> Do steps 2 to 4 again, then say "install boa from github.com/tomdyson/boa into this folder and set it up from this backup" and drag the file in.</li>
+            <li><strong>Back up now and then.</strong> Say "back up boa to my Documents folder". Claude saves one file with everything needed to look after your apps from another ${p.pc()}. It holds the keys to your app machine, so don't send it to anyone. Your apps and people's answers live on Cloudflare, so they survive a lost laptop, but without a backup you'd have no way to manage them.</li>
+            <li><strong>New ${p.pc()}?</strong> Do steps 2 to 4 again, then say "install boa from github.com/tomdyson/boa into this folder and set it up from this backup" and drag the file in.</li>
             <li><strong>Updates.</strong> I improve boa now and then. Say "update boa" and Claude fetches the newest version, puts it on your Cloudflare account and tests it. Your apps and their answers aren't touched.</li>
             <li><strong>Cost:</strong> nothing, on the free plan. If you ever wanted to stop entirely, ask Claude: "Using boa's README, remove boa from Cloudflare completely."</li>
             <li><strong>Don't stop at forms.</strong> Once this works, you'll start spotting other things you pay for, or put up with, that you could just make. Start a new folder for each new project and describe what you want.</li>

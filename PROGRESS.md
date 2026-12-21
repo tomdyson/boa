@@ -42,6 +42,17 @@ Tests: `node scripts/smoke.js --local` (179 checks) and `node scripts/test-setup
   has a random id, renewed on reset); `setup --local` could overwrite a real setup's keys (it refuses now); counts per
   address treat an IPv6 /64 as one; smaller fixes to file size checks, the lockout wording and what `boa data` prints.
 
+- **Windows (21 Dec, not yet released).** For a friend on a Windows laptop. `cli/boa` now works on Windows 10 and 11;
+  every difference is behind `IS_WIN` and the Mac paths are as they were. On Windows, npx runs as `npx-cli.js` with
+  this Node.js (`npx.cmd` needs a shell, which breaks paths with spaces). Tailwind is found from the PATH npx sets up
+  and run with Node. The skill link is a junction. The command is two files in `~/.local/bin`, `boa` for Git Bash and
+  `boa.cmd`, added to the PATH in `~/.bashrc` and in the user's Windows PATH (registry, type kept, then a broadcast).
+  Zips go through `System32\tar.exe`. No file-mode checks are made. The guide has a Mac/Windows switch (`cfg.computer`,
+  guessed from the browser until picked): Git for Windows in step 2, the Node.js zip into the user folder in step 3,
+  `node boa/cli/boa setup` in step 5, and a Windows-only tick (`claude-app.ticks` `git`). `.gitattributes` keeps LF.
+  `scripts/test-setup.js` runs on Windows too, and `.github/workflows/test.yml` runs it on macOS and Windows.
+  Checked on the Mac: all 28 setup checks pass. Not yet run on Windows itself: see below.
+
 ## Known limits, by design
 
 - All apps share one web origin, so a script injected into one page could reach the others as that viewer. The defence
@@ -75,6 +86,13 @@ Tests: `node scripts/smoke.js --local` (179 checks) and `node scripts/test-setup
   to the deploy and reports Wrangler's own message.
 - **How long a new workers.dev address takes to start answering** (setup waits up to five minutes).
 - The Durable Objects free plan itself: SQLite-backed classes deploy without a card.
+
+## To verify on Windows (can't be tested from this Mac)
+
+- **The GitHub Actions run on `windows-latest`**: the first real run of the Windows code.
+- **The guide on a real Windows laptop**, start to finish: the Claude app's Code section with Git for Windows, Node.js
+  from the zip into the user folder, whether a new Claude session sees the new PATH or the app must be restarted.
+- **Arm-based Windows laptops** (Snapdragon): whether Wrangler installs there.
 
 ## Differences from dwa worth knowing
 

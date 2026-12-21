@@ -21,10 +21,18 @@ const ORIGIN = path.join(TMP, "origin");
 const CLONE = path.join(HOME, "Apps", "boa");
 const BOA = path.join(CLONE, "cli", "boa");
 
-// npx would otherwise download Wrangler again into the temporary home.
-const npmCache = spawnSync("npm", ["config", "get", "cache"], { encoding: "utf8" }).stdout.trim();
+// On Windows the same test runs, with the few differences boa has there: the home folder comes from
+// USERPROFILE, the command is two small files rather than a link, Git Bash's ~/.bashrc stands in for
+// ~/.zshrc, there are no file modes to check, and zips are read with Windows' own tar.
+const IS_WIN = process.platform === "win32";
+const WINDOWS_TAR = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+
+// npx would otherwise download Wrangler again into the temporary home. (npm is a .cmd file on
+// Windows, which only starts through a shell.)
+const npmCache = (IS_WIN ? spawnSync("npm config get cache", { encoding: "utf8", shell: true }) : spawnSync("npm", ["config", "get", "cache"], { encoding: "utf8" })).stdout.trim();
 // A made-up Cloudflare token: whatever happens, this test cannot reach a real account.
-const env = (home) => ({ ...process.env, HOME: home, BOA_LOCAL_PORT: PORT, npm_config_cache: npmCache, CLOUDFLARE_API_TOKEN: "not-a-real-token", BOA_CONFIG_DIR: "", BOA_APPS_DIR: "", BOA_BASE_URL: "", BOA_ADMIN_TOKEN: "" });
+// BOA_NO_USER_PATH: on Windows, setup must not add the test's folder to the real Windows PATH.
+const env = (home) => ({ ...process.env, HOME: home, USERPROFILE: home, BOA_NO_USER_PATH: "1", BOA_LOCAL_PORT: PORT, npm_config_cache: npmCache, CLOUDFLARE_API_TOKEN: "not-a-real-token", BOA_CONFIG_DIR: "", BOA_APPS_DIR: "", BOA_BASE_URL: "", BOA_ADMIN_TOKEN: "" });
 
 const failures = [];
 let passed = 0;
@@ -75,10 +83,12 @@ async function main() {
   check("setup --local without the practice copy running says to start it", r.status === 1 && r.out.includes("boa dev"), r.out);
 
   // The practice Worker, started from the clone itself.
-  const dev = spawn(process.execPath, [BOA, "dev"], { env: env(HOME), cwd: HOME, detached: true, stdio: "ignore" });
+  const dev = spawn(process.execPath, [BOA, "dev"], { env: env(HOME), cwd: HOME, detached: true, stdio: "ignore", windowsHide: true });
   const stop = () => {
     try {
-      process.kill(-dev.pid, "SIGTERM");
+      // Windows has no process groups to signal: end the practice Worker and everything it started.
+      if (IS_WIN) spawnSync("taskkill", ["/pid", String(dev.pid), "/t", "/f"], { stdio: "ignore" });
+      else process.kill(-dev.pid, "SIGTERM");
     } catch {}
   };
   process.on("exit", stop);
@@ -95,16 +105,24 @@ async function main() {
   const cfgFile = path.join(HOME, ".config", "boa", "config.json");
   const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   check("it stored a key and a session secret", /^[0-9a-f]{40,}$/.test(cfg.admin_token) && /^[0-9a-f]{64}$/.test(cfg.session_secret));
-  check("the settings are readable only by their owner", mode(cfgFile) === "600" && mode(path.dirname(cfgFile)) === "700", `${mode(cfgFile)} ${mode(path.dirname(cfgFile))}`);
+  if (!IS_WIN) check("the settings are readable only by their owner", mode(cfgFile) === "600" && mode(path.dirname(cfgFile)) === "700", `${mode(cfgFile)} ${mode(path.dirname(cfgFile))}`);
   const skill = path.join(HOME, ".claude", "skills", "boa");
   check("the Claude skill is linked", fs.lstatSync(skill).isSymbolicLink() && fs.existsSync(path.join(skill, "SKILL.md")));
   const cmd = path.join(HOME, ".local", "bin", "boa");
-  check("the boa command is linked", fs.lstatSync(cmd).isSymbolicLink() && fs.realpathSync(cmd) === fs.realpathSync(BOA));
-  check("new windows will find the command", fs.readFileSync(path.join(HOME, ".zshrc"), "utf8").includes('export PATH="$HOME/.local/bin:$PATH"'));
+  if (IS_WIN) {
+    const version = boa(["--version"]).out.trim();
+    const fromCmd = spawnSync(`"${cmd}.cmd" --version`, { encoding: "utf8", shell: true, env: env(HOME) });
+    check("the boa command works from PowerShell and cmd", fromCmd.status === 0 && fromCmd.stdout.trim() === version, `${fromCmd.stdout}\n${fromCmd.stderr}`);
+    const fromBash = spawnSync("sh", [cmd, "--version"], { encoding: "utf8", env: env(HOME) });
+    if (fromBash.error) console.log("  (no sh here, so the Git Bash command isn't tried)");
+    else check("and from Git Bash", fromBash.status === 0 && fromBash.stdout.trim() === version, `${fromBash.stdout}\n${fromBash.stderr}`);
+  } else check("the boa command is linked", fs.lstatSync(cmd).isSymbolicLink() && fs.realpathSync(cmd) === fs.realpathSync(BOA));
+  const rc = path.join(HOME, IS_WIN ? ".bashrc" : ".zshrc");
+  check("new windows will find the command", fs.readFileSync(rc, "utf8").includes('export PATH="$HOME/.local/bin:$PATH"'));
   r = boa(["setup", "--local"]);
   const again = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
   check("running setup again changes no keys", r.status === 0 && r.out.includes("it already was") && again.session_secret === cfg.session_secret && again.admin_token === cfg.admin_token, r.out);
-  check("and doesn't add the PATH line twice", fs.readFileSync(path.join(HOME, ".zshrc"), "utf8").split(".local/bin").length === 2);
+  check("and doesn't add the PATH line twice", fs.readFileSync(rc, "utf8").split(".local/bin").length === 2);
 
   console.log("using it");
   r = boa(["new", "first-app", "--title", "First app", "--template", "checklist"]);
@@ -125,8 +143,8 @@ async function main() {
   r = boa(["backup", path.join(HOME, "Documents")]);
   const zip = fs.readdirSync(path.join(HOME, "Documents")).find((f) => /^boa-backup-.*\.zip$/.test(f));
   const zipPath = path.join(HOME, "Documents", zip || "none");
-  const listed = zip ? sh("unzip", ["-Z1", zipPath]).stdout : "";
-  check("backup writes one private zip", r.status === 0 && Boolean(zip) && mode(zipPath) === "600", r.out);
+  const listed = zip ? (IS_WIN ? sh(WINDOWS_TAR, ["-t", "-f", zipPath]) : sh("unzip", ["-Z1", zipPath])).stdout : "";
+  check("backup writes one private zip", r.status === 0 && Boolean(zip) && (IS_WIN || mode(zipPath) === "600"), r.out);
   check("with the settings, the page files and the answers in it",
     ["boa-backup/settings/config.json", "boa-backup/apps/first-app/index.html", "boa-backup/answers/first-app.json", "boa-backup/README.txt"].every((f) => listed.includes(f)), listed);
   // (Both "Macs" share one boa folder here, so the new one is told where its apps go.)
@@ -164,7 +182,12 @@ async function main() {
 main()
   .catch((e) => check(`the test stopped early: ${e.message}`, false))
   .finally(() => {
-    fs.rmSync(TMP, { recursive: true, force: true });
+    // Windows can hold files open for a moment after the practice Worker stops.
+    try {
+      fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    } catch (e) {
+      console.log(`  (couldn't remove ${TMP}: ${e.code || e.message})`);
+    }
     console.log(failures.length ? `\n${failures.length} of ${passed + failures.length} FAILED:\n  - ${failures.join("\n  - ")}` : `\nAll ${passed} setup checks passed.`);
     process.exit(failures.length ? 1 : 0);
   });
